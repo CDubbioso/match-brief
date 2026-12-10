@@ -1,3 +1,5 @@
+![tests](https://github.com/CDubbioso/match-brief/actions/workflows/tests.yml/badge.svg)
+
 # match-brief
 
 LLM-generated football match previews that are fact-checked against the source data, with an eval harness that measures how often the model gets things wrong.
@@ -10,10 +12,10 @@ Give it a fixture, and it fetches the league table, recent form and head-to-head
 
 Same 20 upcoming matches (Serie A, Premier League, LaLiga, Bundesliga) for every version.
 
-| Version | Change | Pass rate | Briefs with errors (key stats / form / numbers) | Failed generations | Cost per brief | Latency |
-| --- | --- | --- | --- | --- | --- | --- |
-| Baseline | LLM writes everything | 50% (10/20) | 4 / 5 / 2 | 0 | $0.00068 | 4.1 s |
-| v2 | Derived stats and form computed in code | **95% (19/20)** | 0 / 0 / 0 | 1 | $0.00069 | 4.0 s |
+| Version  | Change                                  | Pass rate       | Briefs with errors (key stats / form / numbers) | Failed generations | Cost per brief | Latency |
+| -------- | --------------------------------------- | --------------- | ----------------------------------------------- | ------------------ | -------------- | ------- |
+| Baseline | LLM writes everything                   | 50% (10/20)     | 4 / 5 / 2                                       | 0                  | $0.00068       | 4.1 s   |
+| v2       | Derived stats and form computed in code | **95% (19/20)** | 0 / 0 / 0                                       | 1                  | $0.00069       | 4.0 s   |
 
 A brief passes when it has no fact-check errors. The one v2 failure was a malformed tool call (the whole brief packed into the `headline` field) that failed validation twice.
 
@@ -40,6 +42,7 @@ API + cache       + derived stats     Pydantic MatchBrief        3 rules     pas
 **Don't ask an LLM for what code can compute.** In the baseline, the model wrote form strings with the right letters in the wrong order (`WDDWW` instead of `WDWWD`) and counted wins itself. Moving every derived number into the context and filling the form strings in code took those errors from 9 briefs to 0, at no extra cost.
 
 **Check the source data before blaming the model.** Two problems were in the data, not the LLM:
+
 - The API's head-to-head summary said 5 meetings but counted only 1 draw and no wins. Head-to-head is now counted from the match list itself.
 - Scores were written home team first, so an away win showed as "1-2, W". Scores are now always from the team's own side.
 
