@@ -2,7 +2,8 @@
 
 The model must answer through a forced tool call whose input schema is the
 Pydantic model, so the output is always JSON we can validate. If validation
-fails, the error is sent back once and the model gets another try.
+fails, the error is sent back and the model tries again, up to MAX_ATTEMPTS
+calls in total.
 
 Usage:
     python -m src.brief 558498
