@@ -70,4 +70,4 @@ def test_years_from_dates_allowed():
 
 def test_invented_number_word_caught():
     bad = {**BRIEF, "summary": "Home FC won seven in a row."}
-    assert check_numbers(CONTEXT, bad) == ["number 7 in the text is not in the context"]
+    assert check_numbers(CONTEXT, bad)[0].startswith("number 7 is not in the context")

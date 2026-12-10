@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import json
+from multiprocessing import context
 import re
 import sys
 from pathlib import Path
@@ -73,8 +74,13 @@ def check_form(context: dict, brief: dict) -> list[str]:
 
 
 def _numbers_in_text(text: str) -> set[int]:
+    text = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", text)  # ISO dates
+    text = re.sub(
+        r"\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December)\b",
+        " ", text,
+    )  # '12 December'
     nums = {int(n) for n in re.findall(r"\b\d+\b", text)}
-    words = re.findall(r"[a-z]+", text.lower())
+    words = re.findall(r"\b([a-z]+)\b(?!-)", text.lower())  # skip 'six-pointer'
     nums |= {NUMBER_WORDS[w] for w in words if w in NUMBER_WORDS}
     return nums
 
@@ -98,7 +104,7 @@ def _numbers_in_context(context: dict) -> set[int]:
         elif isinstance(node, bool):
             return
         elif isinstance(node, int):
-            found.add(node)
+            found.add(abs(node))
         elif isinstance(node, str):
             found.update(int(n) for n in re.findall(r"\d+", node))
 
@@ -113,8 +119,16 @@ def check_numbers(context: dict, brief: dict) -> list[str]:
     )
     allowed = _numbers_in_context(context)
     unsupported = sorted(n for n in _numbers_in_text(text) if n not in allowed)
-    return [f"number {n} in the text is not in the context" for n in unsupported]
-
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    errors = []
+    for n in unsupported:
+        word = next((w for w, i in NUMBER_WORDS.items() if i == n), None)
+        hit = next(
+            (s for s in sentences if re.search(rf"\b{n}\b", s) or (word and re.search(rf"\b{word}\b", s, re.I))),
+            "",
+        )
+        errors.append(f'number {n} is not in the context: "{hit.strip()}"')
+    return errors
 
 def factcheck(context: dict, brief: dict) -> dict:
     results = {

@@ -37,7 +37,7 @@ USD_TO_EUR = float(os.environ.get("USD_TO_EUR", "1.0"))  # set the current rate 
 
 CONTEXT_DIR = Path("data/contexts")
 BRIEF_DIR = Path("data/briefs")
-MAX_ATTEMPTS = 2
+MAX_ATTEMPTS = 3
 
 
 # --- output schema -------------------------------------------------------
