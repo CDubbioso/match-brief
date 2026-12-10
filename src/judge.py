@@ -28,13 +28,16 @@ load_dotenv()
 JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "claude-sonnet-5-5")
 JUDGE_PRICE_IN = float(os.environ.get("JUDGE_PRICE_IN_PER_MTOK", "2.0"))
 JUDGE_PRICE_OUT = float(os.environ.get("JUDGE_PRICE_OUT_PER_MTOK", "10.0"))
-JUDGE_EFFORT = os.environ.get("JUDGE_EFFORT", "medium")
+JUDGE_EFFORT = os.environ.get("JUDGE_EFFORT", "low")
+# prompt caching: writes cost 1.25x input, reads 0.1x input
+JUDGE_PRICE_CACHE_WRITE = JUDGE_PRICE_IN * 1.25
+JUDGE_PRICE_CACHE_READ = JUDGE_PRICE_IN * 0.1
 
 
 class Claim(BaseModel):
     field: str = Field(description="Which brief field the claim is in: headline, summary, home_form.comment, away_form.comment or reasoning")
     claim: str = Field(description="One atomic factual claim, quoted or closely paraphrased")
-    evidence: str = Field(description="First quote the context path(s) and values, then say in one sentence whether they match the claim")
+    evidence: str = Field(description="Max 25 words: the context path(s) and values, then whether they match the claim")
     verdict: Literal["supported", "contradicted", "unsupported"] = Field(
         description="Decided AFTER the evidence and consistent with it: if the evidence says it matches, this is supported")
 
@@ -62,6 +65,8 @@ Rules:
 - last5 is ordered oldest to newest; "most recent" means the last item.
 - Do not judge opinions, predictions, confidence words or idioms ("six-pointer", "tight clash").
   Only list factual claims.
+- The brief's own prediction or pick (e.g. "the pick is a home win") is not a factual claim; skip it.
+- Keep evidence short (max 25 words), especially for supported claims.
 - Write the evidence first, then the verdict. If your evidence concludes that the claim
   matches the context, the verdict MUST be supported.
 - Be strict: if you are unsure, say unsupported and explain.
@@ -83,8 +88,12 @@ def judge_brief(context: dict, brief: dict, client: anthropic.Anthropic | None =
         system=JUDGE_SYSTEM,
         messages=[{
             "role": "user",
-            "content": f"CONTEXT:\n```json\n{json.dumps(context, ensure_ascii=False)}\n```\n\n"
-                       f"BRIEF:\n```json\n{json.dumps(text_fields, ensure_ascii=False)}\n```",
+            "content": [
+                # the context is identical for every brief of the same match: cache it
+                {"type": "text", "text": f"CONTEXT:\n```json\n{json.dumps(context, ensure_ascii=False, sort_keys=True)}\n```",
+                 "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": f"BRIEF:\n```json\n{json.dumps(text_fields, ensure_ascii=False)}\n```"},
+            ],
         }],
         schema_model=Judgement,
         max_tokens=8000,
@@ -92,7 +101,13 @@ def judge_brief(context: dict, brief: dict, client: anthropic.Anthropic | None =
     )
     claims = [c.model_dump() for c in judgement.claims]
     bad = [c for c in claims if c["verdict"] != "supported"]
-    cost = resp.usage.input_tokens / 1e6 * JUDGE_PRICE_IN + resp.usage.output_tokens / 1e6 * JUDGE_PRICE_OUT
+    u = resp.usage
+    cost = (
+        u.input_tokens / 1e6 * JUDGE_PRICE_IN
+        + (getattr(u, "cache_creation_input_tokens", 0) or 0) / 1e6 * JUDGE_PRICE_CACHE_WRITE
+        + (getattr(u, "cache_read_input_tokens", 0) or 0) / 1e6 * JUDGE_PRICE_CACHE_READ
+        + u.output_tokens / 1e6 * JUDGE_PRICE_OUT
+    )
     return {
         "passed": not bad,
         "n_claims": len(claims),
@@ -101,6 +116,7 @@ def judge_brief(context: dict, brief: dict, client: anthropic.Anthropic | None =
         "failing_claims": bad,
         "claims": claims,
         "judge_cost_usd": round(cost, 6),
+        "cache_read_tokens": getattr(u, "cache_read_input_tokens", 0) or 0,
     }
 
 

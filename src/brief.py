@@ -63,7 +63,7 @@ class MatchBrief(BaseModel):
     summary: str = Field(description="3-5 sentences previewing the match")
     home_form: TeamForm
     away_form: TeamForm
-    key_stats: list[KeyStat] = Field(min_length=3, max_length=8)
+    key_stats: list[KeyStat] = Field(min_length=3, max_length=8, description="Between 3 and 8 items, never more than 8")    
     prediction: Literal["home_win", "draw", "away_win"]
     confidence: Literal["low", "medium", "high"]
     reasoning: str = Field(description="2-3 sentences justifying the prediction from the stats")

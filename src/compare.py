@@ -152,7 +152,7 @@ def template_text(context: dict) -> dict:
     return {"summary": " ".join(parts), "home_comment": _team_sentence(h), "away_comment": _team_sentence(a)}
 
 
-def run_variant(variant: str, client, context: dict) -> dict:
+def run_variant(variant: str, client, context: dict, use_judge: bool = True) -> dict:
     started = time.time()
     model = SONNET if variant == "sonnet" else HAIKU
     gen_cost, judge_cost, rewrites = 0.0, 0.0, 0
@@ -172,10 +172,14 @@ def run_variant(variant: str, client, context: dict) -> dict:
         raise ValueError(variant)
     gen_cost += _cost(model, usage)
 
-    judgement = judge_brief(context, brief, client)
-    judge_cost += judgement["judge_cost_usd"]
+    if not use_judge:  # dry run: generation + deterministic checker only
+        judgement = {"passed": True, "n_claims": 0, "n_contradicted": 0, "n_unsupported": 0,
+                     "failing_claims": [], "claims": [], "judge_cost_usd": 0.0}
+    else:
+        judgement = judge_brief(context, brief, client)
+        judge_cost += judgement["judge_cost_usd"]
 
-    while variant == "judge_loop" and not judgement["passed"] and rewrites < 2:
+    while use_judge and variant == "judge_loop" and not judgement["passed"] and rewrites < 2:
         rewrites += 1
         feedback = "\n".join(f'- ({c["field"]}) "{c["claim"]}": {c["verdict"]}. {c["evidence"]}' for c in judgement["failing_claims"])
         extra = (f"\n\nYour previous brief:\n```json\n{json.dumps(brief, ensure_ascii=False)}\n```\n"
@@ -197,6 +201,7 @@ def run_variant(variant: str, client, context: dict) -> dict:
         "gen_cost_usd": round(gen_cost, 6),
         # the judge_loop variant needs the judge in production, the others only use it for scoring
         "production_cost_usd": round(gen_cost + (judge_cost if variant == "judge_loop" else 0), 6),
+        "judge_cost_usd": round(judge_cost, 6),
         "latency_s": round(time.time() - started, 2),
     }
 
@@ -207,54 +212,79 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--variants", nargs="+", default=ALL_VARIANTS, choices=ALL_VARIANTS)
     parser.add_argument("--n", type=int, default=20)
+    parser.add_argument("--no-judge", action="store_true", help="dry run: generation + checker only (about 1 cent)")
+    parser.add_argument("--yes", action="store_true", help="skip the cost confirmation")
     args = parser.parse_args()
 
     match_ids = json.loads(EVAL_SET.read_text())["match_ids"][: args.n]
+    use_judge = not args.no_judge
+
+    # rough estimate: Haiku brief ~$0.0008, Sonnet brief ~$0.012, judge ~$0.010 with caching,
+    # judge_loop ~1 rewrite on average (one extra brief + judge)
+    per_match = sum({"current": 0.0008, "cited": 0.0008, "template": 0.0008, "sonnet": 0.012,
+                     "judge_loop": 0.002}[v] for v in args.variants)
+    if use_judge:
+        per_match += 0.010 * (len(args.variants) + ("judge_loop" in args.variants))
+    estimate = per_match * len(match_ids)
+    print(f"{len(args.variants)} variants x {len(match_ids)} matches, judge {'on' if use_judge else 'OFF'}: "
+          f"estimated ${estimate:.2f}")
+    if not args.yes and input("Continue? [y/N] ").strip().lower() != "y":
+        return
+
     client = anthropic.Anthropic()
-    summaries = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
+    rows = {v: [] for v in args.variants}
+    spent = 0.0
 
-    for variant in args.variants:
-        out_dir = OUT_DIR / variant
-        out_dir.mkdir(parents=True, exist_ok=True)
-        rows = []
-        print(f"\n##### {variant}")
-        for i, match_id in enumerate(match_ids, 1):
-            context = json.loads((CONTEXT_DIR / f"{match_id}.json").read_text(encoding="utf-8"))
+    # match-outer loop: all judge calls for one match run back to back, so the cached context is reused
+    for i, match_id in enumerate(match_ids, 1):
+        context = json.loads((CONTEXT_DIR / f"{match_id}.json").read_text(encoding="utf-8"))
+        print(f'\n[{i:>2}/{len(match_ids)}] {context["home"]["name"]} vs {context["away"]["name"]}')
+        for variant in args.variants:
+            out_dir = OUT_DIR / variant
+            out_dir.mkdir(parents=True, exist_ok=True)
             try:
-                r = run_variant(variant, client, context)
+                r = run_variant(variant, client, context, use_judge)
             except Exception as err:
-                print(f"[{i:>2}] {match_id}: GENERATION FAILED ({str(err)[:80]})")
-                rows.append({"ok": False})
+                print(f"   {variant:<11} GENERATION FAILED ({str(err)[:80]})")
+                rows[variant].append({"ok": False})
                 continue
-            (out_dir / f"{match_id}.json").write_text(json.dumps(r, indent=2, ensure_ascii=False), encoding="utf-8")
+            if use_judge:
+                (out_dir / f"{match_id}.json").write_text(json.dumps(r, indent=2, ensure_ascii=False), encoding="utf-8")
+            spent += r["gen_cost_usd"] + r["judge_cost_usd"]
             ok = r["factcheck"]["passed"] and r["judge"]["passed"]
-            print(f'[{i:>2}] {match_id}: {"PASS" if ok else "FAIL"} '
-                  f'(contradicted {r["judge"]["n_contradicted"]}, unsupported {r["judge"]["n_unsupported"]}, '
-                  f'rewrites {r["rewrites"]})')
-            rows.append({"ok": ok, **{k: r[k] for k in ("production_cost_usd", "latency_s", "rewrites")},
-                         "n_claims": r["judge"]["n_claims"], "contradicted": r["judge"]["n_contradicted"],
-                         "unsupported": r["judge"]["n_unsupported"]})
+            print(f'   {variant:<11} {"PASS" if ok else "FAIL"}  checker {"ok" if r["factcheck"]["passed"] else "FAIL"}'
+                  f'  judge {r["judge"]["n_contradicted"]}c/{r["judge"]["n_unsupported"]}u  rewrites {r["rewrites"]}')
+            rows[variant].append({"ok": ok, **{k: r[k] for k in ("production_cost_usd", "latency_s", "rewrites")},
+                                  "n_claims": r["judge"]["n_claims"], "contradicted": r["judge"]["n_contradicted"],
+                                  "unsupported": r["judge"]["n_unsupported"]})
+        print(f"   spent so far: ${spent:.3f}")
 
-        done = [r for r in rows if "n_claims" in r]
+    if not use_judge:
+        print(f"\nDry run done, ${spent:.3f}. Nothing saved. Re-run without --no-judge for the real comparison.")
+        return
+
+    summaries = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
+    for variant, vrows in rows.items():
+        done = [r for r in vrows if "n_claims" in r]
         summaries[variant] = {
-            "n": len(rows),
-            "pass_rate": round(sum(r["ok"] for r in rows) / len(rows), 3),
-            "generation_failures": len(rows) - len(done),
+            "n": len(vrows),
+            "pass_rate": round(sum(r["ok"] for r in vrows) / len(vrows), 3),
+            "generation_failures": len(vrows) - len(done),
             "claims_checked": sum(r["n_claims"] for r in done),
             "contradicted_claims": sum(r["contradicted"] for r in done),
             "unsupported_claims": sum(r["unsupported"] for r in done),
             "mean_cost_usd": round(statistics.mean(r["production_cost_usd"] for r in done), 6) if done else None,
             "mean_latency_s": round(statistics.mean(r["latency_s"] for r in done), 2) if done else None,
         }
-
     RESULTS.parent.mkdir(exist_ok=True)
     RESULTS.write_text(json.dumps(summaries, indent=2))
 
+    print(f"\nTotal spent: ${spent:.3f}")
     print("\n| Variant | Pass rate (checker + judge) | Contradicted / unsupported claims | Failed generations | Cost per brief | Latency |")
     print("| --- | --- | --- | --- | --- | --- |")
-    for v, s in summaries.items():
-        print(f'| {v} | {s["pass_rate"]:.0%} | {s["contradicted_claims"]} / {s["unsupported_claims"]} of {s["claims_checked"]} '
-              f'| {s["generation_failures"]} | ${s["mean_cost_usd"]} | {s["mean_latency_s"]} s |')
+    for v, s_ in summaries.items():
+        print(f'| {v} | {s_["pass_rate"]:.0%} | {s_["contradicted_claims"]} / {s_["unsupported_claims"]} of {s_["claims_checked"]} '
+              f'| {s_["generation_failures"]} | ${s_["mean_cost_usd"]} | {s_["mean_latency_s"]} s |')
 
 
 if __name__ == "__main__":
