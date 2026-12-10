@@ -12,15 +12,33 @@ Give it a fixture, and it fetches the league table, recent form and head-to-head
 
 Same 20 upcoming matches (Serie A, Premier League, LaLiga, Bundesliga) for every version.
 
-| Version  | Change                                  | Pass rate       | Briefs with errors (key stats / form / numbers) | Failed generations | Cost per brief | Latency |
-| -------- | --------------------------------------- | --------------- | ----------------------------------------------- | ------------------ | -------------- | ------- |
-| Baseline | LLM writes everything                   | 50% (10/20)     | 4 / 5 / 2                                       | 0                  | $0.00068       | 4.1 s   |
-| v2       | Derived stats and form computed in code | **95% (19/20)** | 0 / 0 / 0                                       | 1                  | $0.00069       | 4.0 s   |
-| v3       | Up to 3 attempts per brief (was 2)      | **95% (19/20)** | 0 / 0 / 0                                       | 1                  | $0.00072       | 4.0 s   |
+| Version  | Change                                  | Pass rate        | Briefs with errors (key stats / form / numbers) | Failed generations | Cost per brief (generation + judge) | Latency |
+| -------- | --------------------------------------- | ---------------- | ----------------------------------------------- | ------------------ | ----------------------------------- | ------- |
+| Baseline | LLM writes everything                   | 50% (10/20)      | 4 / 5 / 2                                       | 0                  | $0.00068                            | 4.1 s   |
+| v2       | Derived stats and form computed in code | 95% (19/20)      | 0 / 0 / 0                                       | 1                  | $0.00069                            | 4.0 s   |
+| v3       | Up to 3 attempts per brief (was 2)      | 95% (19/20)      | 0 / 0 / 0                                       | 1                  | $0.00072                            | 4.0 s   |
+| final    | Template + judge loop                   | **100% (20/20)** | 0 / 0 / 0                                       | 0                  | $0.0207                             | 10.9 s  |
 
-A brief passes when it has no fact-check errors. The one v3 failure is the same match as in v2 (Paderborn vs Elversberg): a malformed tool call that still failed validation on the third attempt, this time because `home_form` was missing. The extra attempt didn't change the pass rate; one other brief needed a retry and passed.
+The final pass rate is checker + Sonnet judge, and 5 briefs from an earlier run of the same pipeline were also verified by hand. Baseline, v2 and v3 were scored by the checker only and have no judge cost, so their pass rates aren't directly comparable: with the judge added, v3 drops from 95% to 40% (8/20).
 
-These three runs predate the current default pipeline (facts written by code, plus a judge loop) and were scored by the fact-checker only. Each cost about 1.4 US cents with Claude Haiku 5.5. On the first 5 matches, where a brief must also pass the judge, the new pipeline passed 5 of 5 at $0.017 per brief and the v3 pipeline passed 2 of 5 (`results/compare.json`), though v3 was measured before the head-to-head data was reworded to name the teams. It hasn't been run on all 20 matches yet; that should cost about $0.33.
+The one v3 failure in the table is the same match as in v2 (Paderborn vs Elversberg): a malformed tool call that still failed validation on the third attempt, this time because `home_form` was missing. In the final run every brief was generated, and 5 of 20 needed a rewrite.
+
+The full eval run of 20 briefs costs about $0.41, almost all of it for the judge. Without the judge it was about 1.4 US cents.
+
+## Generation strategies compared
+
+Six ways to generate a brief, on the first 5 matches of the eval set, scored by checker + judge (`src/compare.py`).
+
+| Variant       | What it does                                      | Pass rate  | Contradicted / unsupported claims | Cost per brief | Latency |
+| ------------- | ------------------------------------------------- | ---------- | --------------------------------- | -------------- | ------- |
+| current       | v3 pipeline: plain prompt, Haiku 5.5              | 40% (2/5)  | 3 / 1 of 88                       | $0.0007        | 11.2 s  |
+| cited         | Every factual sentence must cite its source paths | 0% (0/5)   | 2 / 4 of 72                       | $0.0007        | 10.1 s  |
+| sonnet        | v3 prompt on Sonnet 5.5                           | 80% (4/5)  | 0 / 1 of 92                       | $0.0119        | 12.9 s  |
+| template      | Summary and form comments written by code         | 40% (2/5)  | 1 / 3 of 66                       | $0.0006        | 8.1 s   |
+| judge_loop    | v3 pipeline + judge, up to 2 rewrites             | 100% (5/5) | 0 / 0 of 82                       | $0.0282        | 17.9 s  |
+| template_loop | Template + judge loop (**the default**)           | 100% (5/5) | 0 / 0 of 68                       | $0.0166        | 11.6 s  |
+
+`current`, `cited`, `sonnet` and `template` were run before the head-to-head context fix (see "Name context fields for the model" below), so only `judge_loop` and `template_loop` are directly comparable. Cost includes the judge only where the pipeline needs it, which is the two loops. Latency includes the judge call for every variant.
 
 ## How it works
 
@@ -36,12 +54,12 @@ run_eval.py: brief → factcheck.py (3 rules) + judge verdict → pass rate, cos
 
 1. **Fetch** (`src/fetch.py`). A football-data.org v4 client with an on-disk cache and rate limiting (free tier: 10 calls per minute). It builds one context per match: table row, last 5 results and head-to-head. Derived numbers (form string, wins/draws/losses, form points, goal difference, points gap) are computed here.
 2. **Generate** (`src/brief.py`). Claude must answer through a forced `write_brief` tool call whose input schema is the Pydantic `MatchBrief` model, so the output is always JSON that can be validated. Each key stat has to cite a `source_path` into the context, for example `home.table.points`. Validation errors are sent back to the model for a retry. Code then replaces the summary and form comments with sentences built from the context, so the model only writes the headline, key stats, prediction and reasoning. Token usage, cost and latency are logged, and each run is traced in [Langfuse](https://langfuse.com).
-3. **Judge** (`src/judge.py`). Claude Sonnet 5.5 splits the text into single claims and checks each one against the context. Failing claims go back to the writer for up to 2 rewrites. If some still fail, the brief is returned with `judge.passed: false`.
+3. **Judge** (`src/judge.py`). Claude Sonnet 5.5 splits the text into single claims and checks each one against the context. It answers through JSON outputs (`output_config.format`), because Sonnet 5.5 doesn't support forced tool use. The schema makes it write the evidence before the verdict, and the match context is prompt-cached so rewrites of the same match are cheaper to judge. Failing claims go back to the writer for up to 2 rewrites; if some still fail, the brief is returned with `judge.passed: false`.
 4. **Fact-check** (`src/factcheck.py`). Three deterministic checks, no LLM involved:
    - every key stat's path exists and holds the stated value
    - the form strings match the actual results
    - every number in the free text appears somewhere in the context
-5. **Evaluate** (`src/run_eval.py`). Runs the pipeline on a frozen set of 20 matches, counts a brief as passed when both the fact-checker and the judge pass it, and writes a summary to `results/<label>.json`. `src/rescore.py` re-applies the current fact-checker to saved briefs without calling the LLM and updates the summary, so old and new runs are scored by the same rules.
+5. **Evaluate** (`src/run_eval.py`). Runs the pipeline on a frozen set of 20 matches, counts a brief as passed when both the fact-checker and the judge pass it, and writes a summary to `results/<label>.json`. `src/rescore.py` re-applies the current fact-checker to saved briefs without calling the LLM and updates the summary. It only works for runs made with the current context format: baseline, v2 and v3 cite head-to-head fields that have since been renamed, so rescoring them now would wrongly fail them.
 
 ## What I learned
 
@@ -54,14 +72,20 @@ run_eval.py: brief → factcheck.py (3 rules) + judge verdict → pass rate, cos
 
 **Check the checker.** The first baseline scored 5%, but most failures were false positives in my own fact-checker: ordinals (`5th` vs `5`), extra words (`1-6 loss at Sevilla`), years and days from dates, idioms (`six-pointer`) and negative goal differences. Fixing the checker raised the honest baseline to 50%. Reading every error before changing the prompt is what made the difference visible. The v3 run exposed one more: the checker flagged a correct kickoff time (`17:30`) as invented, so it now accepts the exact kickoff time and all runs were rescored.
 
+**Number matching isn't fact-checking.** The deterministic checker said 95% for v3. The LLM judge then flagged wrong or unsupported claims in most of the same briefs, and only 40% (8/20) passed both. Number matching can't see a claim attached to the wrong fact, such as "a four-game winning run" for a team whose form is WWWLW.
+
+**Name context fields for the model.** `home_team_wins` was read as "wins by whoever played at home", which caused flipped head-to-head claims: one brief gave Fulham's three wins to Brentford. Putting the team names next to the counts fixed it.
+
+**Check the judge too.** It labelled claims "contradicted" while its own evidence said they matched, until the schema put the evidence before the verdict.
+
+**A judge that both fixes and grades can overstate quality.** `judge_loop` scored 5/5, but a manual check found 1 error. `template_loop` was verified by hand at 5/5.
+
 ## Limitations
 
 - The number check only tests whether a number exists in the context, not whether it's attached to the right claim. "Lazio have four wins" passes if the number 4 appears anywhere, for example as Roma's head-to-head wins. That's why the judge checks whole claims.
-- The judge both drives the rewrites and scores the result, so a high pass rate partly means "the writer satisfied this judge". Errors the judge misses stay invisible, and its verdicts haven't been compared with human labels.
-- **Claim errors pass the number check.** Before the judge was added, running Paderborn vs Elversberg (match 565884) three times with `src/debug_brief.py` gave three valid briefs that all pass the fact-checker, but one of them still had problems:
-  - It called Paderborn unbeaten in their last two before the defeat at Bayern. Their form is DDLWL, so one of those two was a loss (0-4 at Leverkusen).
-  - It wrote "a 5-0 loss at Köln" for Elversberg and "a 1-0 defeat at Bayern" for Paderborn. The results are right, but the scores should be 0-5 and 0-1, own goals first.
-- **Occasional malformed tool calls.** In v2 and v3, 1 of 20 briefs failed validation on every attempt, both times for Paderborn vs Elversberg. Its context is complete, and the same match was valid on the first try in the baseline and in all three debug runs, so the failure is intermittent rather than caused by bad data. Retries don't always help: in v3 they recovered one brief of two.
+- The judge is an LLM too. It both drives the rewrites and scores the result, and its verdicts were spot-checked by hand, not exhaustively. Errors it misses stay invisible.
+- **Claim errors pass the number check.** Real example from before the judge was added: a Paderborn vs Elversberg brief (match 565884) called Paderborn "unbeaten in their last two" before the defeat at Bayern. Their form is DDLWL, so one of those two was a loss, but the fact-checker passed it.
+- **Occasional malformed tool calls.** In v2 and v3, 1 of 20 briefs failed validation on every attempt, both times for Paderborn vs Elversberg. Its context is complete, and the same match was valid on the first try in the baseline and in all three debug runs, so the failure is intermittent rather than caused by bad data. Retries don't always help: in v3 they recovered one brief of two. The final run had no failed generations.
 - 20 matches is a small eval set. Differences of one or two briefs are noise.
 - The eval set and generated briefs live in `data/`, which is not in the repo. A fresh clone picks its own 20 upcoming matches on the first eval run, so its scores aren't directly comparable with the table above.
 - The free API tier has no player data, so briefs cover teams only.
@@ -82,7 +106,7 @@ python -m src.fetch context <match_id>   # build a match context
 python -m src.brief <match_id>           # generate a brief
 python -m src.factcheck <match_id>       # fact-check it
 
-python -m src.run_eval my-run            # full eval on 20 matches, asks before spending (about $0.33)
+python -m src.run_eval my-run            # full eval on 20 matches, asks before spending (about $0.41)
 python -m src.show_errors my-run         # every checker and judge error
 python -m src.rescore my-run             # re-score it after changing the checker
 python -m pytest -q                      # 44 tests, no API calls
