@@ -26,7 +26,7 @@ from src.fetch import CONTEXT_DIR, FootballDataClient, build_context
 EVAL_SET = Path("data/eval_set.json")
 RUNS_DIR = Path("data/runs")
 RESULTS_DIR = Path("results")
-EST_COST_PER_BRIEF = 0.017  # template_loop mean in results/compare.json (5 matches)
+EST_COST_PER_BRIEF = 0.021  # mean in results/final.json
 DEFAULT_COMPETITIONS = ["SA", "PL", "PD", "BL1"]
 
 
