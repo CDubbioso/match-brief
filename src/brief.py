@@ -5,6 +5,10 @@ Pydantic model, so the output is always JSON we can validate. If validation
 fails, the error is sent back and the model tries again, up to MAX_ATTEMPTS
 calls in total.
 
+Code then replaces the summary and form comments with sentences built from the
+context, and an LLM judge (src/judge.py) checks every claim. Failing claims are
+sent back for up to MAX_REWRITES rewrites.
+
 Usage:
     python -m src.brief 558498
 """
@@ -22,6 +26,8 @@ import anthropic
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
+from src.judge import judge_brief
+
 try:
     from langfuse import observe
 except ImportError:  # tracing is optional; the pipeline still runs without it
@@ -38,7 +44,9 @@ USD_TO_EUR = float(os.environ.get("USD_TO_EUR", "1.0"))  # set the current rate 
 
 CONTEXT_DIR = Path("data/contexts")
 BRIEF_DIR = Path("data/briefs")
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 3  # calls per brief until the output validates
+MAX_REWRITES = 2  # rewrites after the judge rejects a claim
+MAX_TOKENS = 2000
 
 
 # --- output schema -------------------------------------------------------
@@ -79,28 +87,89 @@ Rules:
 - Matches from other competitions are labelled; mention it if it matters.
 Answer by calling the write_brief tool."""
 
+TEMPLATE_RULES = """
+Extra rules for this brief:
+- The summary and the two form comments will be replaced by code, so write one short placeholder
+  sentence for each.
+- headline and reasoning may only use facts that are also in your key_stats. No scores, opponents,
+  streaks or dates in them.
+- No characterisations the data can't prove: no "strong home/away record", "relegation zone",
+  "best attack", "evenly split". Say what the numbers are instead."""
+
+PIPELINE_SYSTEM = SYSTEM + TEMPLATE_RULES
+
 
 def cost_usd(input_tokens: int, output_tokens: int) -> float:
     return input_tokens / 1e6 * PRICE_IN_PER_MTOK + output_tokens / 1e6 * PRICE_OUT_PER_MTOK
 
 
-@observe(name="generate_brief")
-def generate_brief(context: dict, client: anthropic.Anthropic | None = None) -> dict:
-    client = client or anthropic.Anthropic()
+# --- facts written by code -------------------------------------------------
+
+def _ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _team_sentence(team: dict) -> str:
+    if not team["last5"]:
+        return f'There are no recent results for {team["name"]} in the data.'
+    s = team["last5_summary"]
+    last = team["last5"][-1]
+    if last["result"] not in {"W", "D", "L"}:
+        return (f'{team["name"]} took {s["points"]} points from their last {len(team["last5"])} matches. '
+                "The score of the most recent one is missing from the data.")
+    result_word = {"W": "a win", "D": "a draw", "L": "a defeat"}[last["result"]]
+    return (f'{team["name"]} took {s["points"]} points from their last five ({s["form"]}: '
+            f'{s["wins"]} wins, {s["draws"]} draws, {s["losses"]} defeats). Their most recent match was '
+            f'{result_word}, {last["score"]} {"at home to" if last["venue"] == "home" else "away at"} {last["opponent"]}.')
+
+
+def template_text(context: dict) -> dict:
+    """Facts written by code from the context: correct by construction."""
+    h, a = context["home"], context["away"]
+    parts = []
+    if h["table"] and a["table"]:
+        parts.append(f'{h["name"]} ({_ordinal(h["table"]["position"])}, {h["table"]["points"]} points) host '
+                     f'{a["name"]} ({_ordinal(a["table"]["position"])}, {a["table"]["points"]} points) in the '
+                     f'{context["competition"]}, a gap of {context.get("points_gap", "?")} points.')
+    h2h = context["head_to_head"]
+    if h2h["matches"]:
+        parts.append(f'In their last {h2h["matches"]} meetings, {h["name"]} won {h2h["home_team"]["wins"]}, '
+                     f'{h2h["draws"]} were drawn and {a["name"]} won {h2h["away_team"]["wins"]}.')
+    else:
+        parts.append("There are no recent meetings between the two sides in the data.")
+    return {"summary": " ".join(parts), "home_comment": _team_sentence(h), "away_comment": _team_sentence(a)}
+
+
+def apply_template(brief: dict, context: dict) -> dict:
+    t = template_text(context)
+    brief["summary"] = t["summary"]
+    brief["home_form"]["comment"] = t["home_comment"]
+    brief["away_form"]["comment"] = t["away_comment"]
+    return brief
+
+
+# --- generation ------------------------------------------------------------
+
+def context_message(context: dict) -> str:
+    return f"Context:\n```json\n{json.dumps(context, ensure_ascii=False)}\n```"
+
+
+def write_brief(client, context: dict, system: str, extra: str = "", model: str = MODEL) -> tuple[dict, dict, int]:
+    """One validated brief through a forced tool call. Returns (brief, token usage, attempts)."""
     tool = {
         "name": "write_brief",
         "description": "Return the match brief.",
         "input_schema": MatchBrief.model_json_schema(),
     }
-    messages = [{"role": "user", "content": f"Context:\n```json\n{json.dumps(context, ensure_ascii=False)}\n```"}]
+    messages = [{"role": "user", "content": context_message(context) + extra}]
     usage = {"input_tokens": 0, "output_tokens": 0}
-    started = time.time()
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         resp = client.messages.create(
-            model=MODEL,
-            max_tokens=1500,
-            system=SYSTEM,
+            model=model,
+            max_tokens=MAX_TOKENS,
+            system=system,
             tools=[tool],
             tool_choice={"type": "tool", "name": "write_brief"},
             messages=messages,
@@ -110,7 +179,7 @@ def generate_brief(context: dict, client: anthropic.Anthropic | None = None) -> 
         tool_use = next(b for b in resp.content if b.type == "tool_use")
 
         try:
-            brief = MatchBrief.model_validate(tool_use.input)
+            brief = MatchBrief.model_validate(tool_use.input).model_dump()
             break
         except ValidationError as err:
             if attempt == MAX_ATTEMPTS:
@@ -130,20 +199,63 @@ def generate_brief(context: dict, client: anthropic.Anthropic | None = None) -> 
                 },
             ]
 
-    data = brief.model_dump()
     for side in ("home", "away"):  # deterministic fields come from code, not the model
-        data[f"{side}_form"]["last5"] = context[side]["last5_summary"]["form"]
+        brief[f"{side}_form"]["last5"] = context[side]["last5_summary"]["form"]
+    return brief, usage, attempt
 
-    usd = cost_usd(**usage)
+
+def rewrite_request(brief: dict, judgement: dict) -> str:
+    feedback = "\n".join(
+        f'- ({c["field"]}) "{c["claim"]}": {c["verdict"]}. {c["evidence"]}' for c in judgement["failing_claims"]
+    )
+    return (
+        f"\n\nYour previous brief:\n```json\n{json.dumps(brief, ensure_ascii=False)}\n```\n"
+        f"A fact-checker found these problems:\n{feedback}\n"
+        "Write a corrected brief. Fix or remove every flagged claim; keep everything else."
+    )
+
+
+@observe(name="generate_brief")
+def generate_brief(context: dict, client: anthropic.Anthropic | None = None, use_judge: bool = True) -> dict:
+    """The default pipeline: model writes, code fills in the facts, the judge checks, the model rewrites.
+
+    If claims still fail after MAX_REWRITES, the last brief is returned with judge["passed"] False.
+    """
+    client = client or anthropic.Anthropic()
+    started = time.time()
+    usage = {"input_tokens": 0, "output_tokens": 0}
+    judge_cost, attempts, rewrites = 0.0, 0, 0
+    extra, judgement = "", None
+
+    while True:
+        brief, call_usage, call_attempts = write_brief(client, context, PIPELINE_SYSTEM, extra)
+        brief = apply_template(brief, context)
+        usage = {k: usage[k] + call_usage[k] for k in usage}
+        attempts = max(attempts, call_attempts)
+        if not use_judge:
+            break
+        judgement = judge_brief(context, brief, client)
+        judge_cost += judgement["judge_cost_usd"]
+        if judgement["passed"] or rewrites == MAX_REWRITES:
+            break
+        rewrites += 1
+        extra = rewrite_request(brief, judgement)
+
+    gen_cost = cost_usd(**usage)
+    usd = gen_cost + judge_cost
     return {
         "match_id": context["match_id"],
         "model": MODEL,
-        "attempts": attempt,
+        "attempts": attempts,  # most validation attempts any single call needed
+        "rewrites": rewrites,
         "latency_s": round(time.time() - started, 2),
-        "usage": usage,
+        "usage": usage,  # writer model only; the judge is priced separately
+        "gen_cost_usd": round(gen_cost, 6),
+        "judge_cost_usd": round(judge_cost, 6),
         "cost_usd": round(usd, 6),
         "cost_eur": round(usd * USD_TO_EUR, 6),
-        "brief": data,
+        "brief": brief,
+        "judge": judgement,
     }
 
 
@@ -160,7 +272,11 @@ def main(argv: list[str]) -> None:
 
     BRIEF_DIR.mkdir(parents=True, exist_ok=True)
     (BRIEF_DIR / f"{match_id}.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    # the file keeps every judged claim; the terminal only shows the failing ones
+    shown = {**result, "judge": {k: v for k, v in result["judge"].items() if k != "claims"}}
+    print(json.dumps(shown, indent=2, ensure_ascii=False))
+    if not result["judge"]["passed"]:
+        print(f"WARNING: the judge still rejects some claims after {result['rewrites']} rewrites", file=sys.stderr)
 
     try:  # make sure traces are sent before the script exits
         from langfuse import get_client

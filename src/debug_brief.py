@@ -12,7 +12,7 @@ from pathlib import Path
 import anthropic
 from pydantic import ValidationError
 
-from src.brief import MODEL, SYSTEM, MatchBrief
+from src.brief import MAX_TOKENS, MODEL, PIPELINE_SYSTEM, MatchBrief, context_message
 
 OUT_DIR = Path("data/debug")
 
@@ -31,11 +31,11 @@ def main() -> None:
     for t in range(1, args.tries + 1):
         resp = client.messages.create(
             model=MODEL,
-            max_tokens=1500,
-            system=SYSTEM,
+            max_tokens=MAX_TOKENS,
+            system=PIPELINE_SYSTEM,
             tools=[tool],
             tool_choice={"type": "tool", "name": "write_brief"},
-            messages=[{"role": "user", "content": f"Context:\n```json\n{json.dumps(context, ensure_ascii=False)}\n```"}],
+            messages=[{"role": "user", "content": context_message(context)}],
         )
         tool_use = next(b for b in resp.content if b.type == "tool_use")
         raw = tool_use.input

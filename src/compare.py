@@ -1,12 +1,12 @@
 """Compare generation strategies on the frozen eval set, scored by the judge.
 
 Variants:
-  current     the v3 pipeline as it is (Haiku 5.5, current prompt)
+  current     the v3 pipeline (Haiku 5.5, plain prompt, no template, no judge loop)
   cited       every factual sentence must cite its source paths; facts outside key_stats forbidden
   sonnet      the current prompt on a stronger model (Sonnet 5.5)
   template    facts written by code; the model only writes headline, key stats, prediction, reasoning
-  judge_loop  current pipeline + judge; failing claims are sent back for up to 2 rewrites
-  template_loop  template + judge loop: code writes the facts, rewrites only touch headline/reasoning
+  judge_loop  v3 pipeline + judge; failing claims are sent back for up to 2 rewrites
+  template_loop  the default pipeline (src.brief.generate_brief): template + judge loop
 
 Usage:
     python -m src.compare                          # all variants, 20 matches
@@ -26,7 +26,10 @@ from pathlib import Path
 import anthropic
 from pydantic import ValidationError
 
-from src.brief import SYSTEM, MatchBrief
+from src.brief import (
+    MAX_ATTEMPTS, MAX_REWRITES, PIPELINE_SYSTEM, SYSTEM, MatchBrief,
+    apply_template, context_message, generate_brief, rewrite_request, write_brief,
+)
 from src.factcheck import factcheck
 from src.judge import judge_brief
 from src.llm import json_call
@@ -40,7 +43,6 @@ HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-5"
 PRICES = {HAIKU: (0.10, 0.50), SONNET: (2.0, 10.0)}  # USD per million tokens (in, out)
 SONNET_EFFORT = os.environ.get("SONNET_EFFORT", "medium")
-MAX_ATTEMPTS = 3
 ALL_VARIANTS = ["current", "cited", "sonnet", "template", "judge_loop", "template_loop"]
 
 CITED_RULES = """
@@ -49,15 +51,6 @@ Extra rules for this brief:
   square brackets, e.g. "Lazio are top on 36 points [home.table.position, home.table.points]."
 - Only state facts you can point to with a path. If you cannot cite it, leave it out.
 - Prefer fewer, safer sentences over more detail."""
-
-TEMPLATE_RULES = """
-Extra rules for this brief:
-- The summary and the two form comments will be replaced by code, so write one short placeholder
-  sentence for each.
-- headline and reasoning may only use facts that are also in your key_stats. No scores, opponents,
-  streaks or dates in them.
-- No characterisations the data can't prove: no "strong home/away record", "relegation zone",
-  "best attack", "evenly split". Say what the numbers are instead."""
 
 
 # --- generation ----------------------------------------------------------
@@ -68,12 +61,9 @@ def _cost(model: str, usage: dict) -> float:
 
 
 def _generate(client, context: dict, model: str, system: str, user_extra: str = "") -> tuple[dict, dict, int]:
-    tool = {"name": "write_brief", "description": "Return the match brief.", "input_schema": MatchBrief.model_json_schema()}
-    content = f"Context:\n```json\n{json.dumps(context, ensure_ascii=False)}\n```" + user_extra
-    messages = [{"role": "user", "content": content}]
-    usage = {"input_tokens": 0, "output_tokens": 0}
-
     if model == SONNET:  # no forced tool use on Sonnet 5.5: use JSON outputs instead
+        messages = [{"role": "user", "content": context_message(context) + user_extra}]
+        usage = {"input_tokens": 0, "output_tokens": 0}
         for attempt in range(1, MAX_ATTEMPTS + 1):
             try:
                 parsed, resp = json_call(client, model=model, system=system, messages=messages,
@@ -89,29 +79,7 @@ def _generate(client, context: dict, model: str, system: str, user_extra: str = 
             brief[f"{side}_form"]["last5"] = context[side]["last5_summary"]["form"]
         return brief, usage, attempt
 
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        resp = client.messages.create(
-            model=model, max_tokens=2000, system=system, tools=[tool],
-            tool_choice={"type": "tool", "name": "write_brief"}, messages=messages,
-        )
-        usage["input_tokens"] += resp.usage.input_tokens
-        usage["output_tokens"] += resp.usage.output_tokens
-        tool_use = next(b for b in resp.content if b.type == "tool_use")
-        try:
-            brief = MatchBrief.model_validate(tool_use.input).model_dump()
-            break
-        except ValidationError as err:
-            if attempt == MAX_ATTEMPTS:
-                raise
-            messages += [
-                {"role": "assistant", "content": resp.content},
-                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use.id, "is_error": True,
-                                              "content": f"Validation failed, fix and call write_brief again:\n{err}"}]},
-            ]
-
-    for side in ("home", "away"):
-        brief[f"{side}_form"]["last5"] = context[side]["last5_summary"]["form"]
-    return brief, usage, attempt
+    return write_brief(client, context, system, user_extra, model=model)
 
 
 def _strip_citations(brief: dict) -> dict:
@@ -124,46 +92,33 @@ def _strip_citations(brief: dict) -> dict:
     return brief
 
 
-def _ordinal(n: int) -> str:
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
+def _skipped_judgement() -> dict:
+    return {"passed": True, "n_claims": 0, "n_contradicted": 0, "n_unsupported": 0,
+            "failing_claims": [], "claims": [], "judge_cost_usd": 0.0}
 
 
-def _team_sentence(team: dict) -> str:
-    s = team["last5_summary"]
-    last = team["last5"][-1]
-    result_word = {"W": "a win", "D": "a draw", "L": "a defeat"}[last["result"]]
-    return (f'{team["name"]} took {s["points"]} points from their last five ({s["form"]}: '
-            f'{s["wins"]} wins, {s["draws"]} draws, {s["losses"]} defeats). Their most recent match was '
-            f'{result_word}, {last["score"]} {"at home to" if last["venue"] == "home" else "away at"} {last["opponent"]}.')
-
-
-def template_text(context: dict) -> dict:
-    """Facts written by code from the context: correct by construction."""
-    h, a = context["home"], context["away"]
-    parts = []
-    if h["table"] and a["table"]:
-        parts.append(f'{h["name"]} ({_ordinal(h["table"]["position"])}, {h["table"]["points"]} points) host '
-                     f'{a["name"]} ({_ordinal(a["table"]["position"])}, {a["table"]["points"]} points) in the '
-                     f'{context["competition"]}, a gap of {context.get("points_gap", "?")} points.')
-    h2h = context["head_to_head"]
-    if h2h["matches"]:
-        parts.append(f'In their last {h2h["matches"]} meetings, {h["name"]} won {h2h["home_team"]["wins"]}, '
-                     f'{h2h["draws"]} were drawn and {a["name"]} won {h2h["away_team"]["wins"]}.')
-    else:
-        parts.append("There are no recent meetings between the two sides in the data.")
-    return {"summary": " ".join(parts), "home_comment": _team_sentence(h), "away_comment": _team_sentence(a)}
-
-
-def _apply_template(brief: dict, context: dict) -> dict:
-    t = template_text(context)
-    brief["summary"] = t["summary"]
-    brief["home_form"]["comment"] = t["home_comment"]
-    brief["away_form"]["comment"] = t["away_comment"]
-    return brief
+def _run_default_pipeline(client, context: dict, use_judge: bool) -> dict:
+    """Runs the real pipeline, so the comparison always measures what src.brief ships."""
+    r = generate_brief(context, client, use_judge=use_judge)
+    return {
+        "variant": "template_loop",
+        "model": r["model"],
+        "brief": r["brief"],
+        "factcheck": factcheck(context, r["brief"]),
+        "judge": r["judge"] or _skipped_judgement(),
+        "attempts": r["attempts"],
+        "rewrites": r["rewrites"],
+        "gen_cost_usd": r["gen_cost_usd"],
+        "production_cost_usd": r["cost_usd"],
+        "judge_cost_usd": r["judge_cost_usd"],
+        "latency_s": r["latency_s"],
+    }
 
 
 def run_variant(variant: str, client, context: dict, use_judge: bool = True) -> dict:
+    if variant == "template_loop":
+        return _run_default_pipeline(client, context, use_judge)
+
     started = time.time()
     model = SONNET if variant == "sonnet" else HAIKU
     gen_cost, judge_cost, rewrites = 0.0, 0.0, 0
@@ -173,31 +128,23 @@ def run_variant(variant: str, client, context: dict, use_judge: bool = True) -> 
     elif variant == "cited":
         brief, usage, attempts = _generate(client, context, model, SYSTEM + CITED_RULES)
         brief = _strip_citations(brief)
-    elif variant in {"template", "template_loop"}:
-        brief, usage, attempts = _generate(client, context, model, SYSTEM + TEMPLATE_RULES)
-        brief = _apply_template(brief, context)
+    elif variant == "template":
+        brief, usage, attempts = _generate(client, context, model, PIPELINE_SYSTEM)
+        brief = apply_template(brief, context)
     else:
         raise ValueError(variant)
     gen_cost += _cost(model, usage)
 
     if not use_judge:  # dry run: generation + deterministic checker only
-        judgement = {"passed": True, "n_claims": 0, "n_contradicted": 0, "n_unsupported": 0,
-                     "failing_claims": [], "claims": [], "judge_cost_usd": 0.0}
+        judgement = _skipped_judgement()
     else:
         judgement = judge_brief(context, brief, client)
         judge_cost += judgement["judge_cost_usd"]
 
-    looping = variant in {"judge_loop", "template_loop"}
-    while use_judge and looping and not judgement["passed"] and rewrites < 2:
+    looping = variant == "judge_loop"
+    while use_judge and looping and not judgement["passed"] and rewrites < MAX_REWRITES:
         rewrites += 1
-        feedback = "\n".join(f'- ({c["field"]}) "{c["claim"]}": {c["verdict"]}. {c["evidence"]}' for c in judgement["failing_claims"])
-        extra = (f"\n\nYour previous brief:\n```json\n{json.dumps(brief, ensure_ascii=False)}\n```\n"
-                 f"A fact-checker found these problems:\n{feedback}\n"
-                 "Write a corrected brief. Fix or remove every flagged claim; keep everything else.")
-        system = SYSTEM + TEMPLATE_RULES if variant == "template_loop" else SYSTEM
-        brief, usage, _ = _generate(client, context, model, system, extra)
-        if variant == "template_loop":
-            brief = _apply_template(brief, context)
+        brief, usage, _ = _generate(client, context, model, SYSTEM, rewrite_request(brief, judgement))
         gen_cost += _cost(model, usage)
         judgement = judge_brief(context, brief, client)
         judge_cost += judgement["judge_cost_usd"]

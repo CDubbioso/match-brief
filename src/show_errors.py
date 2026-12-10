@@ -1,4 +1,4 @@
-"""Print every fact-check error from a run, grouped by check.
+"""Print every fact-check and judge error from a run, grouped by check.
 
 Usage:
     python -m src.show_errors baseline
@@ -15,6 +15,10 @@ def main(label: str) -> None:
         run = json.loads(f.read_text(encoding="utf-8"))
         for check, errors in run["factcheck"]["checks"].items():
             by_check.setdefault(check, []).extend(f"{f.stem}: {e}" for e in errors)
+        if run.get("judge"):
+            by_check.setdefault("judge", []).extend(
+                f'{f.stem}: {c["verdict"]} ({c["field"]}) {c["claim"]} -> {c["evidence"]}' for c in run["judge"]["failing_claims"]
+            )
 
     for check, errors in by_check.items():
         print(f"\n=== {check} ({len(errors)} errors) ===")

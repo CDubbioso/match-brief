@@ -1,5 +1,5 @@
 # Render from the repo root with the match-brief env active: vhs docs/demo.tape
-# The first command calls the Claude API (about $0.0007 per render).
+# The first command calls the Claude API (about $0.02 per render, more if the judge asks for rewrites).
 Output docs/demo.gif
 
 Set Shell "powershell"
@@ -13,7 +13,7 @@ Env PYTHONIOENCODING "utf-8"
 Sleep 1s
 Type "python -m src.brief 558498"
 Enter
-Sleep 14s
+Sleep 30s
 
 Type "cls"
 Enter

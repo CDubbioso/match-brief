@@ -43,10 +43,20 @@
     "n": 5,
     "pass_rate": 1.0,
     "generation_failures": 0,
-    "claims_checked": 87,
+    "claims_checked": 82,
     "contradicted_claims": 0,
     "unsupported_claims": 0,
-    "mean_cost_usd": 0.025117,
-    "mean_latency_s": 18.98
+    "mean_cost_usd": 0.028218,
+    "mean_latency_s": 17.89
+  },
+  "template_loop": {
+    "n": 5,
+    "pass_rate": 1.0,
+    "generation_failures": 0,
+    "claims_checked": 68,
+    "contradicted_claims": 0,
+    "unsupported_claims": 0,
+    "mean_cost_usd": 0.016609,
+    "mean_latency_s": 11.62
   }
 }

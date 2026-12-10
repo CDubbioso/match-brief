@@ -1,4 +1,5 @@
-from src.compare import _ordinal, _strip_citations, template_text
+from src.brief import _ordinal, template_text
+from src.compare import _strip_citations
 from src.factcheck import check_numbers
 
 
@@ -15,6 +16,7 @@ def _team(name, pos, pts, results, last_score, venue, opp):
 
 
 CONTEXT = {
+    "match_id": 1,
     "competition": "Serie A",
     "points_gap": 3,
     "home": _team("Lazio", 1, 36, "WDWWD", "2-2", "home", "Atalanta"),
@@ -57,3 +59,13 @@ def test_strip_citations():
     out = _strip_citations(brief)
     assert out["summary"] == "Lazio lead. Roma chase."
     assert out["headline"] == "Top v second"
+
+
+def test_template_text_without_recent_results():
+    empty = {**CONTEXT["home"], "last5": [], "last5_summary": {"form": "", "wins": 0, "draws": 0, "losses": 0, "points": 0}}
+    assert "no recent results for Lazio" in template_text({**CONTEXT, "home": empty})["home_comment"]
+
+
+def test_template_text_with_missing_last_score():
+    team = {**CONTEXT["home"], "last5": [{"result": "?", "score": "None-None", "venue": "home", "opponent": "X"}]}
+    assert "None" not in template_text({**CONTEXT, "home": team})["home_comment"]

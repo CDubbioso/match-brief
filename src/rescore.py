@@ -1,5 +1,7 @@
 """Re-run the fact-checker on briefs that already exist, without calling the LLM.
 
+The judge is not re-run: its saved verdict still counts.
+
 Use it after fixing a bug in the checker, so an old run is scored by the same
 rules as a new one. Updates data/runs/<label>/ and results/<label>.json.
 
@@ -28,7 +30,7 @@ def rescore(label: str) -> dict:
         report = factcheck(context, run["brief"])
         run["factcheck"] = report
         run_file.write_text(json.dumps(run, indent=2, ensure_ascii=False), encoding="utf-8")
-        row["passed"] = report["passed"]
+        row["passed"] = report["passed"] and row.get("judge_passed", True)  # keep the saved judge verdict
         row["errors"] = {k: len(v) for k, v in report["checks"].items()}
 
     summary = summarise(label, rows)

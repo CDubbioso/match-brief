@@ -2,7 +2,8 @@
 
 The first run picks the eval set (upcoming matches spread over several
 competitions) and freezes it in data/eval_set.json, so every later run is
-compared on exactly the same matches.
+compared on exactly the same matches. A brief passes when both the fact-checker
+and the judge find no errors.
 
 Usage:
     python -m src.run_eval baseline              # 20 matches, SA + PL + PD + BL1
@@ -25,6 +26,7 @@ from src.fetch import CONTEXT_DIR, FootballDataClient, build_context
 EVAL_SET = Path("data/eval_set.json")
 RUNS_DIR = Path("data/runs")
 RESULTS_DIR = Path("results")
+EST_COST_PER_BRIEF = 0.017  # template_loop mean in results/compare.json (5 matches)
 DEFAULT_COMPETITIONS = ["SA", "PL", "PD", "BL1"]
 
 
@@ -60,7 +62,7 @@ def summarise(label: str, rows: list[dict]) -> dict:
     for r in ok:
         error_counts.update({k: 1 for k, v in r["errors"].items() if v})
 
-    return {
+    summary = {
         "label": label,
         "n": len(rows),
         "pass_rate": round(sum(r["passed"] for r in rows) / len(rows), 3),
@@ -71,6 +73,16 @@ def summarise(label: str, rows: list[dict]) -> dict:
         "total_cost_usd": round(sum(r["cost_usd"] for r in ok), 4),
         "mean_latency_s": round(statistics.mean(r["latency_s"] for r in ok), 2) if ok else None,
     }
+    judged = [r for r in ok if "judge_passed" in r]
+    if judged:  # runs from before the judge was part of the pipeline don't have these
+        summary |= {
+            "briefs_failing_judge": sum(not r["judge_passed"] for r in judged),
+            "claims_checked": sum(r["n_claims"] for r in judged),
+            "contradicted_claims": sum(r["n_contradicted"] for r in judged),
+            "unsupported_claims": sum(r["n_unsupported"] for r in judged),
+            "briefs_rewritten": sum(r["rewrites"] > 0 for r in judged),
+        }
+    return summary
 
 
 def main() -> None:
@@ -78,10 +90,14 @@ def main() -> None:
     parser.add_argument("label", help="name for this run, e.g. baseline or prompt-v2")
     parser.add_argument("--n", type=int, default=20)
     parser.add_argument("--competitions", nargs="+", default=DEFAULT_COMPETITIONS)
+    parser.add_argument("--yes", action="store_true", help="skip the cost confirmation")
     args = parser.parse_args()
 
     client = FootballDataClient()
     match_ids = pick_eval_set(client, args.n, args.competitions)
+    print(f"{len(match_ids)} matches, writer + judge: estimated ${EST_COST_PER_BRIEF * len(match_ids):.2f}")
+    if not args.yes and input("Continue? [y/N] ").strip().lower() != "y":
+        return
     run_dir = RUNS_DIR / args.label
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -100,17 +116,24 @@ def main() -> None:
         (run_dir / f"{match_id}.json").write_text(
             json.dumps({**result, "factcheck": report}, indent=2, ensure_ascii=False), encoding="utf-8"
         )
-        status = "PASS" if report["passed"] else f'FAIL ({report["n_errors"]})'
-        print(f"[{i:>2}/{len(match_ids)}] {title}: {status}")
+        judge = result["judge"]
+        passed = report["passed"] and judge["passed"]
+        print(
+            f'[{i:>2}/{len(match_ids)}] {title}: {"PASS" if passed else "FAIL"}  checker errors {report["n_errors"]}'
+            f'  judge {judge["n_contradicted"]}c/{judge["n_unsupported"]}u  rewrites {result["rewrites"]}'
+        )
         rows.append(
             {
                 "match_id": match_id,
-                "passed": report["passed"],
+                "passed": passed,
                 "failed_generation": False,
                 "errors": {k: len(v) for k, v in report["checks"].items()},
                 "cost_usd": result["cost_usd"],
                 "latency_s": result["latency_s"],
                 "attempts": result["attempts"],
+                "rewrites": result["rewrites"],
+                "judge_passed": judge["passed"],
+                **{k: judge[k] for k in ("n_claims", "n_contradicted", "n_unsupported")},
             }
         )
 
@@ -124,6 +147,7 @@ def main() -> None:
     print(
         "\nREADME row:\n"
         f'| {args.label} | {summary["pass_rate"]:.0%} | {e["key_stats"]} | {e["form"]} | {e["numbers"]} '
+        f'| {summary.get("contradicted_claims", 0)} / {summary.get("unsupported_claims", 0)} '
         f'| ${summary["mean_cost_usd"]} | {summary["mean_latency_s"]} s |'
     )
 
