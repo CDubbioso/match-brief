@@ -6,6 +6,7 @@ Every response is cached as JSON so reruns (and evals) are free and reproducible
 Usage:
     python -m src.fetch upcoming SA          # list next matches in Serie A
     python -m src.fetch context 123456       # build the context for one match
+    python -m src.fetch rebuild              # rebuild all eval-set contexts from the cache
 """
 
 from __future__ import annotations
@@ -123,15 +124,23 @@ def _compact_form(team_id: int, matches: list[dict]) -> list[dict]:
     return form
 
 
-def _head_to_head_summary(home_id: int, h2h: dict) -> dict:
-    """Count W/D/L ourselves: the API's 'aggregates' block is not reliable."""
+H2H_NOTE = (
+    "home_team and away_team are the two teams of THIS fixture, not who played at home in past "
+    "meetings. Each meeting lists the side that played at home first."
+)
+
+
+def _head_to_head_summary(home_id: int, h2h: dict, home_name: str = "home", away_name: str = "away") -> dict:
+    """Count W/D/L ourselves (the API's 'aggregates' block is not reliable), with team names
+    next to the counts so 'home win' can't be confused with 'win by the team playing at home'."""
     finished = [m for m in h2h.get("matches", []) if m.get("status") == "FINISHED"]
     results = [_result_for(home_id, m) for m in finished]
     return {
+        "note": H2H_NOTE,
         "matches": len(finished),
-        "home_team_wins": results.count("W"),
+        "home_team": {"name": home_name, "wins": results.count("W")},
+        "away_team": {"name": away_name, "wins": results.count("L")},
         "draws": results.count("D"),
-        "away_team_wins": results.count("L"),
         "total_goals": sum(
             (m["score"]["fullTime"]["home"] or 0) + (m["score"]["fullTime"]["away"] or 0) for m in finished
         ),
@@ -199,7 +208,7 @@ def build_context(client: FootballDataClient, match_id: int) -> dict:
         "kickoff_utc": m["utcDate"],
         "home": _team(client, home, table),
         "away": _team(client, away, table),
-        "head_to_head": _head_to_head_summary(home["id"], h2h),
+        "head_to_head": _head_to_head_summary(home["id"], h2h, home["name"], away["name"]),
     }
     if context["home"]["table"] and context["away"]["table"]:
         context["points_gap"] = abs(context["home"]["table"]["points"] - context["away"]["table"]["points"])
@@ -211,6 +220,14 @@ def build_context(client: FootballDataClient, match_id: int) -> dict:
 
 
 def main(argv: list[str]) -> None:
+    if len(argv) == 2 and argv[1] == "rebuild":
+        # rebuild every context in the eval set from the API cache (no API calls if cached)
+        client = FootballDataClient()
+        ids = json.loads(Path("data/eval_set.json").read_text())["match_ids"]
+        for match_id in ids:
+            build_context(client, match_id)
+        print(f"rebuilt {len(ids)} contexts")
+        return
     if len(argv) < 3 or argv[1] not in {"upcoming", "context"}:
         print(__doc__)
         sys.exit(1)

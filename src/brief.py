@@ -54,7 +54,7 @@ class KeyStat(BaseModel):
     value: str = Field(description="The raw value at source_path, copied exactly: '5' not '5th', '2-1' not '2-1 win'")
     source_path: str = Field(
         description="Dotted path to ONE single value in the context JSON, e.g. 'home.table.position', "
-        "'away.last5_summary.wins', 'head_to_head.away_team_wins', 'points_gap'. Never a list or object."
+        "'away.last5_summary.wins', 'head_to_head.away_team.wins', 'points_gap'. Never a list or object."
     )
 
 

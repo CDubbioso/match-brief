@@ -11,7 +11,7 @@ VALID = {
     "key_stats": [
         {"label": "Lazio points", "value": "36", "source_path": "home.table.points"},
         {"label": "Roma points", "value": "33", "source_path": "away.table.points"},
-        {"label": "Roma derby wins", "value": "4", "source_path": "head_to_head.away_team_wins"},
+        {"label": "Roma derby wins", "value": "4", "source_path": "head_to_head.away_team.wins"},
     ],
     "prediction": "draw",
     "confidence": "low",

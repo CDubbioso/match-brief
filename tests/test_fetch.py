@@ -48,5 +48,6 @@ def test_head_to_head_counts_from_home_team_view():
     ]
     s = _head_to_head_summary(1, {"matches": finished})
     assert s["matches"] == 3
-    assert (s["home_team_wins"], s["draws"], s["away_team_wins"]) == (1, 1, 1)
+    assert (s["home_team"]["wins"], s["draws"], s["away_team"]["wins"]) == (1, 1, 1)
+    assert "THIS fixture" in s["note"]
     assert s["total_goals"] == 8

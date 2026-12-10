@@ -12,7 +12,7 @@ CONTEXT = {
         "table": {"position": 2, "points": 33},
         "last5": [{"score": "0-1", "result": "L"}, {"score": "3-0", "result": "W"}],
     },
-    "head_to_head": {"matches": 5, "away_team_wins": 4},
+    "head_to_head": {"matches": 5, "away_team": {"name": "Away FC", "wins": 4}},
 }
 
 BRIEF = {

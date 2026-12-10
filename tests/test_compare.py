@@ -19,7 +19,8 @@ CONTEXT = {
     "points_gap": 3,
     "home": _team("Lazio", 1, 36, "WDWWD", "2-2", "home", "Atalanta"),
     "away": _team("Roma", 2, 33, "WDWLD", "0-0", "home", "Sporting"),
-    "head_to_head": {"matches": 5, "home_team_wins": 0, "draws": 1, "away_team_wins": 4},
+    "head_to_head": {"matches": 5, "home_team": {"name": "Lazio", "wins": 0}, "draws": 1,
+                     "away_team": {"name": "Roma", "wins": 4}},
 }
 
 
@@ -37,7 +38,8 @@ def test_template_text_states_context_facts():
 
 
 def test_template_text_without_head_to_head():
-    ctx = {**CONTEXT, "head_to_head": {"matches": 0, "home_team_wins": 0, "draws": 0, "away_team_wins": 0}}
+    ctx = {**CONTEXT, "head_to_head": {"matches": 0, "home_team": {"name": "Lazio", "wins": 0}, "draws": 0,
+                                       "away_team": {"name": "Roma", "wins": 0}}}
     assert "no recent meetings" in template_text(ctx)["summary"]
 
 

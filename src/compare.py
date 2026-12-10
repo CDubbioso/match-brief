@@ -6,6 +6,7 @@ Variants:
   sonnet      the current prompt on a stronger model (Sonnet 5.5)
   template    facts written by code; the model only writes headline, key stats, prediction, reasoning
   judge_loop  current pipeline + judge; failing claims are sent back for up to 2 rewrites
+  template_loop  template + judge loop: code writes the facts, rewrites only touch headline/reasoning
 
 Usage:
     python -m src.compare                          # all variants, 20 matches
@@ -40,7 +41,7 @@ SONNET = "claude-sonnet-5-5"
 PRICES = {HAIKU: (0.10, 0.50), SONNET: (2.0, 10.0)}  # USD per million tokens (in, out)
 SONNET_EFFORT = os.environ.get("SONNET_EFFORT", "medium")
 MAX_ATTEMPTS = 3
-ALL_VARIANTS = ["current", "cited", "sonnet", "template", "judge_loop"]
+ALL_VARIANTS = ["current", "cited", "sonnet", "template", "judge_loop", "template_loop"]
 
 CITED_RULES = """
 Extra rules for this brief:
@@ -54,7 +55,9 @@ Extra rules for this brief:
 - The summary and the two form comments will be replaced by code, so write one short placeholder
   sentence for each.
 - headline and reasoning may only use facts that are also in your key_stats. No scores, opponents,
-  streaks or dates in them."""
+  streaks or dates in them.
+- No characterisations the data can't prove: no "strong home/away record", "relegation zone",
+  "best attack", "evenly split". Say what the numbers are instead."""
 
 
 # --- generation ----------------------------------------------------------
@@ -145,11 +148,19 @@ def template_text(context: dict) -> dict:
                      f'{context["competition"]}, a gap of {context.get("points_gap", "?")} points.')
     h2h = context["head_to_head"]
     if h2h["matches"]:
-        parts.append(f'In their last {h2h["matches"]} meetings, {h["name"]} won {h2h["home_team_wins"]}, '
-                     f'{h2h["draws"]} were drawn and {a["name"]} won {h2h["away_team_wins"]}.')
+        parts.append(f'In their last {h2h["matches"]} meetings, {h["name"]} won {h2h["home_team"]["wins"]}, '
+                     f'{h2h["draws"]} were drawn and {a["name"]} won {h2h["away_team"]["wins"]}.')
     else:
         parts.append("There are no recent meetings between the two sides in the data.")
     return {"summary": " ".join(parts), "home_comment": _team_sentence(h), "away_comment": _team_sentence(a)}
+
+
+def _apply_template(brief: dict, context: dict) -> dict:
+    t = template_text(context)
+    brief["summary"] = t["summary"]
+    brief["home_form"]["comment"] = t["home_comment"]
+    brief["away_form"]["comment"] = t["away_comment"]
+    return brief
 
 
 def run_variant(variant: str, client, context: dict, use_judge: bool = True) -> dict:
@@ -162,12 +173,9 @@ def run_variant(variant: str, client, context: dict, use_judge: bool = True) -> 
     elif variant == "cited":
         brief, usage, attempts = _generate(client, context, model, SYSTEM + CITED_RULES)
         brief = _strip_citations(brief)
-    elif variant == "template":
+    elif variant in {"template", "template_loop"}:
         brief, usage, attempts = _generate(client, context, model, SYSTEM + TEMPLATE_RULES)
-        t = template_text(context)
-        brief["summary"] = t["summary"]
-        brief["home_form"]["comment"] = t["home_comment"]
-        brief["away_form"]["comment"] = t["away_comment"]
+        brief = _apply_template(brief, context)
     else:
         raise ValueError(variant)
     gen_cost += _cost(model, usage)
@@ -179,13 +187,17 @@ def run_variant(variant: str, client, context: dict, use_judge: bool = True) -> 
         judgement = judge_brief(context, brief, client)
         judge_cost += judgement["judge_cost_usd"]
 
-    while use_judge and variant == "judge_loop" and not judgement["passed"] and rewrites < 2:
+    looping = variant in {"judge_loop", "template_loop"}
+    while use_judge and looping and not judgement["passed"] and rewrites < 2:
         rewrites += 1
         feedback = "\n".join(f'- ({c["field"]}) "{c["claim"]}": {c["verdict"]}. {c["evidence"]}' for c in judgement["failing_claims"])
         extra = (f"\n\nYour previous brief:\n```json\n{json.dumps(brief, ensure_ascii=False)}\n```\n"
                  f"A fact-checker found these problems:\n{feedback}\n"
                  "Write a corrected brief. Fix or remove every flagged claim; keep everything else.")
-        brief, usage, _ = _generate(client, context, model, SYSTEM, extra)
+        system = SYSTEM + TEMPLATE_RULES if variant == "template_loop" else SYSTEM
+        brief, usage, _ = _generate(client, context, model, system, extra)
+        if variant == "template_loop":
+            brief = _apply_template(brief, context)
         gen_cost += _cost(model, usage)
         judgement = judge_brief(context, brief, client)
         judge_cost += judgement["judge_cost_usd"]
@@ -200,7 +212,7 @@ def run_variant(variant: str, client, context: dict, use_judge: bool = True) -> 
         "rewrites": rewrites,
         "gen_cost_usd": round(gen_cost, 6),
         # the judge_loop variant needs the judge in production, the others only use it for scoring
-        "production_cost_usd": round(gen_cost + (judge_cost if variant == "judge_loop" else 0), 6),
+        "production_cost_usd": round(gen_cost + (judge_cost if looping else 0), 6),
         "judge_cost_usd": round(judge_cost, 6),
         "latency_s": round(time.time() - started, 2),
     }
@@ -222,9 +234,10 @@ def main() -> None:
     # rough estimate: Haiku brief ~$0.0008, Sonnet brief ~$0.012, judge ~$0.010 with caching,
     # judge_loop ~1 rewrite on average (one extra brief + judge)
     per_match = sum({"current": 0.0008, "cited": 0.0008, "template": 0.0008, "sonnet": 0.012,
-                     "judge_loop": 0.002}[v] for v in args.variants)
+                     "judge_loop": 0.002, "template_loop": 0.002}[v] for v in args.variants)
     if use_judge:
-        per_match += 0.010 * (len(args.variants) + ("judge_loop" in args.variants))
+        loops = sum(v in {"judge_loop", "template_loop"} for v in args.variants)
+        per_match += 0.012 * (len(args.variants) + loops)
     estimate = per_match * len(match_ids)
     print(f"{len(args.variants)} variants x {len(match_ids)} matches, judge {'on' if use_judge else 'OFF'}: "
           f"estimated ${estimate:.2f}")

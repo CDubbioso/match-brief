@@ -1,0 +1,52 @@
+{
+  "current": {
+    "n": 5,
+    "pass_rate": 0.4,
+    "generation_failures": 0,
+    "claims_checked": 88,
+    "contradicted_claims": 3,
+    "unsupported_claims": 1,
+    "mean_cost_usd": 0.000675,
+    "mean_latency_s": 11.2
+  },
+  "cited": {
+    "n": 5,
+    "pass_rate": 0.0,
+    "generation_failures": 0,
+    "claims_checked": 72,
+    "contradicted_claims": 2,
+    "unsupported_claims": 4,
+    "mean_cost_usd": 0.000728,
+    "mean_latency_s": 10.08
+  },
+  "sonnet": {
+    "n": 5,
+    "pass_rate": 0.8,
+    "generation_failures": 0,
+    "claims_checked": 92,
+    "contradicted_claims": 0,
+    "unsupported_claims": 1,
+    "mean_cost_usd": 0.011888,
+    "mean_latency_s": 12.95
+  },
+  "template": {
+    "n": 5,
+    "pass_rate": 0.4,
+    "generation_failures": 0,
+    "claims_checked": 66,
+    "contradicted_claims": 1,
+    "unsupported_claims": 3,
+    "mean_cost_usd": 0.00056,
+    "mean_latency_s": 8.14
+  },
+  "judge_loop": {
+    "n": 5,
+    "pass_rate": 1.0,
+    "generation_failures": 0,
+    "claims_checked": 87,
+    "contradicted_claims": 0,
+    "unsupported_claims": 0,
+    "mean_cost_usd": 0.025117,
+    "mean_latency_s": 18.98
+  }
+}
