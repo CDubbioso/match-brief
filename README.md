@@ -16,8 +16,9 @@ Same 20 upcoming matches (Serie A, Premier League, LaLiga, Bundesliga) for every
 | -------- | --------------------------------------- | --------------- | ----------------------------------------------- | ------------------ | -------------- | ------- |
 | Baseline | LLM writes everything                   | 50% (10/20)     | 4 / 5 / 2                                       | 0                  | $0.00068       | 4.1 s   |
 | v2       | Derived stats and form computed in code | **95% (19/20)** | 0 / 0 / 0                                       | 1                  | $0.00069       | 4.0 s   |
+| v3       | Up to 3 attempts per brief (was 2)      | **95% (19/20)** | 0 / 0 / 0                                       | 1                  | $0.00072       | 4.0 s   |
 
-A brief passes when it has no fact-check errors. The one v2 failure was a malformed tool call (the whole brief packed into the `headline` field) that failed validation twice.
+A brief passes when it has no fact-check errors. The one v3 failure is the same match as in v2 (Paderborn vs Elversberg): a malformed tool call that still failed validation on the third attempt, this time because `home_form` was missing. The extra attempt didn't change the pass rate; one other brief needed a retry and passed.
 
 The full eval run of 20 briefs costs about 1.4 US cents with Claude Haiku 5.5.
 
@@ -46,11 +47,12 @@ API + cache       + derived stats     Pydantic MatchBrief        3 rules     pas
 - The API's head-to-head summary said 5 meetings but counted only 1 draw and no wins. Head-to-head is now counted from the match list itself.
 - Scores were written home team first, so an away win showed as "1-2, W". Scores are now always from the team's own side.
 
-**Check the checker.** The first baseline scored 5%, but most failures were false positives in my own fact-checker: ordinals (`5th` vs `5`), extra words (`1-6 loss at Sevilla`), years and days from dates, idioms (`six-pointer`) and negative goal differences. Fixing the checker raised the honest baseline to 50%. Reading every error before changing the prompt is what made the difference visible.
+**Check the checker.** The first baseline scored 5%, but most failures were false positives in my own fact-checker: ordinals (`5th` vs `5`), extra words (`1-6 loss at Sevilla`), years and days from dates, idioms (`six-pointer`) and negative goal differences. Fixing the checker raised the honest baseline to 50%. Reading every error before changing the prompt is what made the difference visible. The v3 run exposed one more: the checker flagged a correct kickoff time (`17:30`) as invented, so it now accepts the exact kickoff time and all runs were rescored.
 
 ## Limitations
 
 - The number check only tests whether a number exists in the context, not whether it's attached to the right claim. "Lazio have four wins" passes if the number 4 appears anywhere, for example as Roma's head-to-head wins. Claim-level checking needs an LLM-as-judge, which is the next step.
+- Paderborn vs Elversberg (match 565884) failed generation in both v2 and v3, though the baseline handled it. Its context is complete, with no head-to-head meetings, but three other matches have none either and pass. The cause is unknown.
 - 20 matches is a small eval set. Differences of one or two briefs are noise.
 - The free API tier has no player data, so briefs cover teams only.
 
@@ -72,7 +74,7 @@ python -m src.factcheck <match_id>       # fact-check it
 
 python -m src.run_eval v2                # full eval on 20 matches
 python -m src.show_errors v2             # every error, grouped by check
-python -m pytest -q                      # 20 tests
+python -m pytest -q                      # 23 tests
 ```
 
 ## Project structure

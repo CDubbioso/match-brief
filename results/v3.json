@@ -1,0 +1,272 @@
+{
+  "summary": {
+    "label": "v3",
+    "n": 20,
+    "pass_rate": 0.95,
+    "briefs_with_error": {
+      "key_stats": 0,
+      "form": 0,
+      "numbers": 0
+    },
+    "generation_failures": 1,
+    "retries_needed": 1,
+    "mean_cost_usd": 0.00072,
+    "total_cost_usd": 0.0137,
+    "mean_latency_s": 4.02
+  },
+  "rows": [
+    {
+      "match_id": 558491,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000684,
+      "latency_s": 3.94,
+      "attempts": 1
+    },
+    {
+      "match_id": 558494,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000701,
+      "latency_s": 4.08,
+      "attempts": 1
+    },
+    {
+      "match_id": 558492,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000695,
+      "latency_s": 4.02,
+      "attempts": 1
+    },
+    {
+      "match_id": 558490,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000679,
+      "latency_s": 3.74,
+      "attempts": 1
+    },
+    {
+      "match_id": 558498,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000668,
+      "latency_s": 4.67,
+      "attempts": 1
+    },
+    {
+      "match_id": 560686,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000673,
+      "latency_s": 3.94,
+      "attempts": 1
+    },
+    {
+      "match_id": 560690,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000682,
+      "latency_s": 3.8,
+      "attempts": 1
+    },
+    {
+      "match_id": 560691,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000643,
+      "latency_s": 3.28,
+      "attempts": 1
+    },
+    {
+      "match_id": 560689,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000674,
+      "latency_s": 3.82,
+      "attempts": 1
+    },
+    {
+      "match_id": 560682,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000665,
+      "latency_s": 3.84,
+      "attempts": 1
+    },
+    {
+      "match_id": 564783,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.001473,
+      "latency_s": 6.86,
+      "attempts": 2
+    },
+    {
+      "match_id": 564782,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000638,
+      "latency_s": 3.32,
+      "attempts": 1
+    },
+    {
+      "match_id": 564784,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.00071,
+      "latency_s": 3.81,
+      "attempts": 1
+    },
+    {
+      "match_id": 564779,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000646,
+      "latency_s": 3.47,
+      "attempts": 1
+    },
+    {
+      "match_id": 564785,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000653,
+      "latency_s": 3.76,
+      "attempts": 1
+    },
+    {
+      "match_id": 565888,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000662,
+      "latency_s": 4.35,
+      "attempts": 1
+    },
+    {
+      "match_id": 565884,
+      "passed": false,
+      "failed_generation": true,
+      "errors": {}
+    },
+    {
+      "match_id": 565886,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000684,
+      "latency_s": 3.66,
+      "attempts": 1
+    },
+    {
+      "match_id": 565887,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.00071,
+      "latency_s": 3.85,
+      "attempts": 1
+    },
+    {
+      "match_id": 565890,
+      "passed": true,
+      "failed_generation": false,
+      "errors": {
+        "key_stats": 0,
+        "form": 0,
+        "numbers": 0
+      },
+      "cost_usd": 0.000742,
+      "latency_s": 4.25,
+      "attempts": 1
+    }
+  ]
+}
