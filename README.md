@@ -36,11 +36,11 @@ API + cache       + derived stats     Pydantic MatchBrief        3 rules     pas
    - every key stat's path exists and holds the stated value
    - the form strings match the actual results
    - every number in the free text appears somewhere in the context
-4. **Evaluate** (`src/run_eval.py`). Runs the pipeline on a frozen set of 20 matches and writes a summary to `results/<label>.json`. `src/rescore.py` re-applies the current fact-checker to saved briefs without calling the LLM, so old and new runs are scored by the same rules.
+4. **Evaluate** (`src/run_eval.py`). Runs the pipeline on a frozen set of 20 matches and writes a summary to `results/<label>.json`. `src/rescore.py` re-applies the current fact-checker to saved briefs without calling the LLM and updates the summary, so old and new runs are scored by the same rules.
 
 ## What I learned
 
-**Don't ask an LLM for what code can compute.** In the baseline, the model wrote form strings with the right letters in the wrong order (`WDDWW` instead of `WDWWD`) and counted wins itself. Moving every derived number into the context and filling the form strings in code took those errors from 9 briefs to 0, at no extra cost.
+**Don't ask an LLM for what code can compute.** In the baseline, the model wrote form strings with the right letters in the wrong order (`WDDWW` instead of `WDWWD`) and counted wins itself. Moving every derived number into the context and filling the form strings in code took those errors from 9 briefs to 0, at about the same cost.
 
 **Check the source data before blaming the model.** Two problems were in the data, not the LLM:
 
@@ -52,18 +52,13 @@ API + cache       + derived stats     Pydantic MatchBrief        3 rules     pas
 ## Limitations
 
 - The number check only tests whether a number exists in the context, not whether it's attached to the right claim. "Lazio have four wins" passes if the number 4 appears anywhere, for example as Roma's head-to-head wins. Claim-level checking needs an LLM-as-judge, which is the next step.
-- Paderborn vs Elversberg (match 565884) failed generation in both v2 and v3, though the baseline handled it. Its context is complete, with no head-to-head meetings, but three other matches have none either and pass. The cause is unknown.
+- **Claim errors pass the number check.** Running Paderborn vs Elversberg (match 565884) three times with `src/debug_brief.py` gave three valid briefs that all pass the fact-checker, but one of them still had problems:
+  - It called Paderborn unbeaten in their last two before the defeat at Bayern. Their form is DDLWL, so one of those two was a loss (0-4 at Leverkusen).
+  - It wrote "a 5-0 loss at Köln" for Elversberg and "a 1-0 defeat at Bayern" for Paderborn. The results are right, but the scores should be 0-5 and 0-1, own goals first.
+- **Occasional malformed tool calls.** In v2 and v3, 1 of 20 briefs failed validation on every attempt, both times for Paderborn vs Elversberg. Its context is complete, and the same match was valid on the first try in the baseline and in all three debug runs, so the failure is intermittent rather than caused by bad data. Retries don't always help: in v3 they recovered one brief of two.
 - 20 matches is a small eval set. Differences of one or two briefs are noise.
+- The eval set and generated briefs live in `data/`, which is not in the repo. A fresh clone picks its own 20 upcoming matches on the first eval run, so its scores aren't directly comparable with the table above.
 - The free API tier has no player data, so briefs cover teams only.
-
-- **Claim errors pass the number check.** Running the same match (Paderborn vs Elversberg) three times with `src/debug_brief.py` produced three valid briefs, but their free text disagreed:
-  - One brief named a 1-0 defeat at Bayern; the other two gave the same defeat as 0-4 at Leverkusen.
-  - One described the team as "unbeaten in their last two" before a defeat, which contradicts the form string DDLWL.
-  - One gave a defeat as "5-0 at Köln" instead of 0-5, breaking the own-goals-first rule.
-
-  All three pass the fact-checker, because each number (0, 1, 4, 5) appears somewhere in the context. Catching them needs claim-level checking, such as an LLM-as-judge that verifies each sentence against the context.
-
-- **Occasional malformed tool calls.** In roughly 1 of 20 briefs the model packs the whole answer into the `headline` field. The same match is valid on most attempts, so it's model flakiness, not bad data. The retry loop (up to 3 attempts) recovers most cases.
 
 ## Run it yourself
 
@@ -72,7 +67,7 @@ Requires Python 3.12, a [football-data.org](https://www.football-data.org) token
 ```bash
 conda create -n match-brief python=3.12 -y
 conda activate match-brief
-pip install anthropic pydantic requests langfuse python-dotenv pytest
+pip install -r requirements.txt
 
 cp .env.example .env          # then fill in your keys
 
@@ -81,8 +76,9 @@ python -m src.fetch context <match_id>   # build a match context
 python -m src.brief <match_id>           # generate a brief
 python -m src.factcheck <match_id>       # fact-check it
 
-python -m src.run_eval v2                # full eval on 20 matches
-python -m src.show_errors v2             # every error, grouped by check
+python -m src.run_eval my-run            # full eval on 20 matches
+python -m src.show_errors my-run         # every error, grouped by check
+python -m src.rescore my-run             # re-score it after changing the checker
 python -m pytest -q                      # 23 tests
 ```
 
@@ -96,8 +92,10 @@ src/
   run_eval.py     eval harness on a frozen match set
   rescore.py      re-score saved briefs with the current checker
   show_errors.py  list errors by check
+  debug_brief.py  save raw model output for one match
 tests/            pytest suite
 results/          eval summaries per run
+docs/             demo GIF and the VHS tape that renders it
 ```
 
 ## Data
