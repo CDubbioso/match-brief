@@ -1,0 +1,6 @@
+anthropic
+pydantic
+requests
+langfuse
+python-dotenv
+pytest
