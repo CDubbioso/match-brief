@@ -53,6 +53,26 @@ def load_or_build_context(client: FootballDataClient, match_id: int) -> dict:
     return build_context(client, match_id)
 
 
+def summarise(label: str, rows: list[dict]) -> dict:
+    """Score a run. Failed generations count as failed briefs in the pass rate."""
+    ok = [r for r in rows if not r["failed_generation"]]
+    error_counts = Counter()
+    for r in ok:
+        error_counts.update({k: 1 for k, v in r["errors"].items() if v})
+
+    return {
+        "label": label,
+        "n": len(rows),
+        "pass_rate": round(sum(r["passed"] for r in rows) / len(rows), 3),
+        "briefs_with_error": {k: error_counts.get(k, 0) for k in ("key_stats", "form", "numbers")},
+        "generation_failures": len(rows) - len(ok),
+        "retries_needed": sum(r["attempts"] > 1 for r in ok),
+        "mean_cost_usd": round(statistics.mean(r["cost_usd"] for r in ok), 6) if ok else None,
+        "total_cost_usd": round(sum(r["cost_usd"] for r in ok), 4),
+        "mean_latency_s": round(statistics.mean(r["latency_s"] for r in ok), 2) if ok else None,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("label", help="name for this run, e.g. baseline or prompt-v2")
@@ -94,22 +114,7 @@ def main() -> None:
             }
         )
 
-    ok = [r for r in rows if not r["failed_generation"]]
-    error_counts = Counter()
-    for r in ok:
-        error_counts.update({k: 1 for k, v in r["errors"].items() if v})
-
-    summary = {
-        "label": args.label,
-        "n": len(rows),
-        "pass_rate": round(sum(r["passed"] for r in rows) / len(rows), 3),
-        "briefs_with_error": {k: error_counts.get(k, 0) for k in ("key_stats", "form", "numbers")},
-        "generation_failures": len(rows) - len(ok),
-        "retries_needed": sum(r["attempts"] > 1 for r in ok),
-        "mean_cost_usd": round(statistics.mean(r["cost_usd"] for r in ok), 6) if ok else None,
-        "total_cost_usd": round(sum(r["cost_usd"] for r in ok), 4),
-        "mean_latency_s": round(statistics.mean(r["latency_s"] for r in ok), 2) if ok else None,
-    }
+    summary = summarise(args.label, rows)
 
     RESULTS_DIR.mkdir(exist_ok=True)
     (RESULTS_DIR / f"{args.label}.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=2))

@@ -71,3 +71,14 @@ def test_years_from_dates_allowed():
 def test_invented_number_word_caught():
     bad = {**BRIEF, "summary": "Home FC won seven in a row."}
     assert check_numbers(CONTEXT, bad)[0].startswith("number 7 is not in the context")
+
+
+def test_kickoff_time_allowed():
+    ctx = {**CONTEXT, "kickoff_utc": "2026-12-12T17:30:00Z"}
+    assert check_numbers(ctx, {**BRIEF, "summary": "Kick-off is at 17:30 UTC."}) == []
+
+
+def test_kickoff_hour_and_minute_not_allowed_elsewhere():
+    ctx = {**CONTEXT, "kickoff_utc": "2026-12-12T17:30:00Z"}
+    assert len(check_numbers(ctx, {**BRIEF, "summary": "Home FC scored 17 goals, not 30."})) == 2
+    assert check_numbers(ctx, {**BRIEF, "summary": "Kick-off is at 18:45 UTC."})

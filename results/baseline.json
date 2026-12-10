@@ -2,11 +2,11 @@
   "summary": {
     "label": "baseline",
     "n": 20,
-    "pass_rate": 0.05,
+    "pass_rate": 0.5,
     "briefs_with_error": {
-      "key_stats": 16,
+      "key_stats": 4,
       "form": 5,
-      "numbers": 10
+      "numbers": 2
     },
     "generation_failures": 0,
     "retries_needed": 0,
@@ -30,12 +30,12 @@
     },
     {
       "match_id": 558494,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
-        "numbers": 2
+        "numbers": 0
       },
       "cost_usd": 0.000648,
       "latency_s": 3.76,
@@ -43,10 +43,10 @@
     },
     {
       "match_id": 558492,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
         "numbers": 0
       },
@@ -59,7 +59,7 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 4,
+        "key_stats": 2,
         "form": 0,
         "numbers": 0
       },
@@ -85,9 +85,9 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 3,
+        "key_stats": 1,
         "form": 0,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.000635,
       "latency_s": 3.85,
@@ -98,7 +98,7 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 3,
+        "key_stats": 1,
         "form": 0,
         "numbers": 0
       },
@@ -108,12 +108,12 @@
     },
     {
       "match_id": 560691,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
         "key_stats": 0,
         "form": 0,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.000659,
       "latency_s": 3.96,
@@ -124,9 +124,9 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 4,
+        "key_stats": 2,
         "form": 0,
-        "numbers": 2
+        "numbers": 0
       },
       "cost_usd": 0.000691,
       "latency_s": 4.12,
@@ -134,12 +134,12 @@
     },
     {
       "match_id": 560682,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
-        "numbers": 2
+        "numbers": 0
       },
       "cost_usd": 0.000723,
       "latency_s": 4.43,
@@ -147,10 +147,10 @@
     },
     {
       "match_id": 564783,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
         "numbers": 0
       },
@@ -163,9 +163,9 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 1,
-        "numbers": 2
+        "numbers": 0
       },
       "cost_usd": 0.000689,
       "latency_s": 4.55,
@@ -173,10 +173,10 @@
     },
     {
       "match_id": 564784,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 4,
+        "key_stats": 0,
         "form": 0,
         "numbers": 0
       },
@@ -189,7 +189,7 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
         "numbers": 1
       },
@@ -202,7 +202,7 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 1,
         "numbers": 1
       },
@@ -215,9 +215,9 @@
       "passed": false,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 1,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.000647,
       "latency_s": 3.56,
@@ -225,10 +225,10 @@
     },
     {
       "match_id": 565884,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
         "numbers": 0
       },
@@ -238,10 +238,10 @@
     },
     {
       "match_id": 565886,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
         "numbers": 0
       },
@@ -264,12 +264,12 @@
     },
     {
       "match_id": 565890,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
-        "key_stats": 2,
+        "key_stats": 0,
         "form": 0,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.000703,
       "latency_s": 4.2,

@@ -118,7 +118,10 @@ def check_numbers(context: dict, brief: dict) -> list[str]:
          brief["home_form"]["comment"], brief["away_form"]["comment"]]
     )
     allowed = _numbers_in_context(context)
-    unsupported = sorted(n for n in _numbers_in_text(text) if n not in allowed)
+    kickoff = context.get("kickoff_utc", "")[11:16]  # 'HH:MM'
+    # Drop only the exact kickoff time: allowing its hour and minute as plain numbers would hide real errors.
+    checked = re.sub(rf"(?<![\d:]){kickoff}(?![\d:])", " ", text) if kickoff else text
+    unsupported = sorted(n for n in _numbers_in_text(checked) if n not in allowed)
     sentences = re.split(r"(?<=[.!?])\s+", text)
     errors = []
     for n in unsupported:

@@ -1,37 +1,41 @@
 """Re-run the fact-checker on briefs that already exist, without calling the LLM.
 
 Use it after fixing a bug in the checker, so an old run is scored by the same
-rules as a new one.
+rules as a new one. Updates data/runs/<label>/ and results/<label>.json.
 
 Usage:
-    python -m src.rescore baseline
+    python -m src.rescore baseline v2
 """
 
 import json
 import sys
-from collections import Counter
-from pathlib import Path
 
 from src.factcheck import factcheck
 from src.fetch import CONTEXT_DIR
+from src.run_eval import RESULTS_DIR, RUNS_DIR, summarise
 
 
-def main(label: str) -> None:
-    files = sorted(Path("data/runs", label).glob("*.json"))
-    passed, with_error = 0, Counter()
-    for f in files:
-        run = json.loads(f.read_text(encoding="utf-8"))
-        context = json.loads((CONTEXT_DIR / f.name).read_text(encoding="utf-8"))
+def rescore(label: str) -> dict:
+    results_file = RESULTS_DIR / f"{label}.json"
+    rows = json.loads(results_file.read_text(encoding="utf-8"))["rows"]
+    for row in rows:
+        if row["failed_generation"]:  # no brief to check, still counts as a failure
+            continue
+        name = f'{row["match_id"]}.json'
+        run_file = RUNS_DIR / label / name
+        run = json.loads(run_file.read_text(encoding="utf-8"))
+        context = json.loads((CONTEXT_DIR / name).read_text(encoding="utf-8"))
         report = factcheck(context, run["brief"])
         run["factcheck"] = report
-        f.write_text(json.dumps(run, indent=2, ensure_ascii=False), encoding="utf-8")
-        passed += report["passed"]
-        with_error.update({k: 1 for k, v in report["checks"].items() if v})
+        run_file.write_text(json.dumps(run, indent=2, ensure_ascii=False), encoding="utf-8")
+        row["passed"] = report["passed"]
+        row["errors"] = {k: len(v) for k, v in report["checks"].items()}
 
-    n = len(files)
-    print(f"{label}: {passed}/{n} passed ({passed / n:.0%})")
-    print(f"briefs with error: key_stats {with_error['key_stats']}, form {with_error['form']}, numbers {with_error['numbers']}")
+    summary = summarise(label, rows)
+    results_file.write_text(json.dumps({"summary": summary, "rows": rows}, indent=2), encoding="utf-8")
+    return summary
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "baseline")
+    for run_label in sys.argv[1:] or ["baseline"]:
+        print(json.dumps(rescore(run_label), indent=2))

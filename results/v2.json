@@ -2,11 +2,11 @@
   "summary": {
     "label": "v2",
     "n": 20,
-    "pass_rate": 0.65,
+    "pass_rate": 0.95,
     "briefs_with_error": {
       "key_stats": 0,
       "form": 0,
-      "numbers": 6
+      "numbers": 0
     },
     "generation_failures": 1,
     "retries_needed": 0,
@@ -43,12 +43,12 @@
     },
     {
       "match_id": 558492,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
         "key_stats": 0,
         "form": 0,
-        "numbers": 2
+        "numbers": 0
       },
       "cost_usd": 0.000696,
       "latency_s": 4.14,
@@ -134,12 +134,12 @@
     },
     {
       "match_id": 560682,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
         "key_stats": 0,
         "form": 0,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.000686,
       "latency_s": 4.11,
@@ -173,12 +173,12 @@
     },
     {
       "match_id": 564784,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
         "key_stats": 0,
         "form": 0,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.000707,
       "latency_s": 4.48,
@@ -186,12 +186,12 @@
     },
     {
       "match_id": 564779,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
         "key_stats": 0,
         "form": 0,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.000648,
       "latency_s": 4.55,
@@ -199,12 +199,12 @@
     },
     {
       "match_id": 564785,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
         "key_stats": 0,
         "form": 0,
-        "numbers": 2
+        "numbers": 0
       },
       "cost_usd": 0.000683,
       "latency_s": 3.87,
@@ -212,12 +212,12 @@
     },
     {
       "match_id": 565888,
-      "passed": false,
+      "passed": true,
       "failed_generation": false,
       "errors": {
         "key_stats": 0,
         "form": 0,
-        "numbers": 1
+        "numbers": 0
       },
       "cost_usd": 0.00066,
       "latency_s": 3.63,
