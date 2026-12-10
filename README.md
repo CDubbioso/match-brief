@@ -56,6 +56,15 @@ API + cache       + derived stats     Pydantic MatchBrief        3 rules     pas
 - 20 matches is a small eval set. Differences of one or two briefs are noise.
 - The free API tier has no player data, so briefs cover teams only.
 
+- **Claim errors pass the number check.** Running the same match (Paderborn vs Elversberg) three times with `src/debug_brief.py` produced three valid briefs, but their free text disagreed:
+  - One brief named a 1-0 defeat at Bayern; the other two gave the same defeat as 0-4 at Leverkusen.
+  - One described the team as "unbeaten in their last two" before a defeat, which contradicts the form string DDLWL.
+  - One gave a defeat as "5-0 at Köln" instead of 0-5, breaking the own-goals-first rule.
+
+  All three pass the fact-checker, because each number (0, 1, 4, 5) appears somewhere in the context. Catching them needs claim-level checking, such as an LLM-as-judge that verifies each sentence against the context.
+
+- **Occasional malformed tool calls.** In roughly 1 of 20 briefs the model packs the whole answer into the `headline` field. The same match is valid on most attempts, so it's model flakiness, not bad data. The retry loop (up to 3 attempts) recovers most cases.
+
 ## Run it yourself
 
 Requires Python 3.12, a [football-data.org](https://www.football-data.org) token, an Anthropic API key and (optionally) a Langfuse project.
