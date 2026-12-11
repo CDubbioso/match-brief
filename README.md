@@ -8,6 +8,8 @@ Give it a fixture, and it fetches the league table, recent form and head-to-head
 
 ![demo](docs/demo.gif)
 
+![pipeline](docs/match-brief-pipeline.gif)
+
 ## Results
 
 Same 20 upcoming matches (Serie A, Premier League, LaLiga, Bundesliga) for every version.
